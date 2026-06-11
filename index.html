@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>온라인 장기</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="engine.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px;
+    background: #1d2129; color: #e9e9e9;
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  }
+  h1 { font-size: 22px; margin: 0 0 14px; }
+  .wrap { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+  .card {
+    background: #2a2f3a; border-radius: 12px; padding: 14px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.35);
+  }
+  /* 랜딩 */
+  #landing { max-width: 460px; margin: 40px auto; text-align: center; }
+  #landing input {
+    width: 100%; padding: 10px; margin: 10px 0; border-radius: 8px;
+    border: 1px solid #444; background: #1d2129; color: #eee; font-size: 15px;
+  }
+  button {
+    background: #3b82f6; color: #fff; border: 0; border-radius: 8px;
+    padding: 10px 16px; font-size: 14px; cursor: pointer; margin: 4px 2px;
+  }
+  button:hover { filter: brightness(1.12); }
+  button.gray { background: #4b5563; }
+  button:disabled { opacity: .45; cursor: default; }
+  .dim { color: #9aa3b2; font-size: 13px; }
+  /* 게임 */
+  #game { display: none; }
+  #boardCard { padding: 10px; }
+  svg { display: block; max-width: 92vw; height: auto; }
+  #side { width: 330px; display: flex; flex-direction: column; gap: 12px; }
+  #status { font-size: 15px; font-weight: 700; }
+  #players { font-size: 13px; color: #c6cdd8; margin-top: 6px; }
+  /* 채팅 */
+  #chatlog {
+    height: 220px; overflow-y: auto; background: #1d2129;
+    border-radius: 8px; padding: 8px; font-size: 13px; line-height: 1.55;
+  }
+  #chatlog .sys { color: #8b94a5; font-style: italic; }
+  #chatlog b.me { color: #7db4ff; }
+  #chatlog b.op { color: #ffb27d; }
+  #chatform { display: flex; gap: 6px; margin-top: 8px; }
+  #chatinput {
+    flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #444;
+    background: #1d2129; color: #eee; font-size: 13px;
+  }
+  /* 코치 */
+  #coach { display: none; border: 1px solid #6d5a18; }
+  #coach h3 { margin: 0 0 8px; font-size: 14px; color: #f0c33c; }
+  #coachlist { font-size: 13px; line-height: 1.7; min-height: 60px; }
+  .rk1 { color: #f0c33c; font-weight: 700; }
+  .rk2 { color: #b39ddb; }
+  .rk3 { color: #90a4ae; }
+  /* 토스트 */
+  #toast {
+    position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+    background: #c62828; color: #fff; font-size: 20px; font-weight: 800;
+    padding: 10px 26px; border-radius: 10px; display: none; z-index: 50;
+    box-shadow: 0 4px 16px rgba(0,0,0,.5);
+  }
+  #linkbox {
+    word-break: break-all; background: #1d2129; padding: 8px;
+    border-radius: 8px; font-size: 12px; color: #9fc1ff; margin: 8px 0;
+  }
+</style>
+</head>
+<body>
+
+<div id="toast"></div>
+
+<!-- ───────── 랜딩 ───────── -->
+<div id="landing" class="card">
+  <h1>🏯 온라인 장기</h1>
+  <p class="dim">서버 없이 브라우저끼리 직접 연결됩니다 (P2P)</p>
+  <input id="nick" maxlength="12" placeholder="닉네임 (예: 홍길동)">
+  <div id="hostUI">
+    <button id="btnCreate">방 만들기 (내가 楚, 선공)</button>
+    <div id="invite" style="display:none">
+      <p class="dim">아래 링크를 친구에게 보내세요:</p>
+      <div id="linkbox"></div>
+      <button id="btnCopy" class="gray">📋 링크 복사</button>
+      <p class="dim" id="waitmsg">친구 접속 대기 중…</p>
+    </div>
+  </div>
+  <div id="joinUI" style="display:none"><p>방에 연결 중…</p></div>
+  <p style="margin-top:18px"><a href="#" id="soloLink" style="color:#8b94a5;font-size:12px">혼자 두기 (테스트)</a></p>
+</div>
+
+<!-- ───────── 게임 ───────── -->
+<div id="game">
+  <div class="wrap">
+    <div class="card" id="boardCard">
+      <svg id="board" viewBox="0 0 560 620" width="560">
+        <defs>
+          <marker id="ah1" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+            <path d="M0,0 L7,3.5 L0,7 Z" fill="#f0c33c"/></marker>
+          <marker id="ah2" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+            <path d="M0,0 L7,3.5 L0,7 Z" fill="#b39ddb"/></marker>
+          <marker id="ah3" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+            <path d="M0,0 L7,3.5 L0,7 Z" fill="#90a4ae"/></marker>
+        </defs>
+        <rect x="0" y="0" width="560" height="620" rx="10" fill="#deb877"/>
+        <g id="grid"></g>
+        <g id="marks"></g>
+        <g id="pieces"></g>
+        <g id="arrows"></g>
+        <g id="clicks"></g>
+      </svg>
+    </div>
+    <div id="side">
+      <div class="card">
+        <div id="status">…</div>
+        <div id="players"></div>
+        <div style="margin-top:10px">
+          <button id="btnPass" class="gray">한 수 쉬기</button>
+          <button id="btnRestart" class="gray">새 대국</button>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-size:14px;font-weight:700;margin-bottom:8px">💬 채팅</div>
+        <div id="chatlog"></div>
+        <form id="chatform">
+          <input id="chatinput" maxlength="200" placeholder="메시지 입력…" autocomplete="off">
+          <button type="submit">전송</button>
+        </form>
+      </div>
+      <div class="card" id="coach">
+        <h3>🧠 코치 (Ctrl+Shift+A 로 숨김)</h3>
+        <div id="coachlist" class="dim">대기 중…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const J = window.Janggi;
+const $ = id => document.getElementById(id);
+
+/* ───────── 전역 상태 ───────── */
+let state = null;          // {b, turn}
+let mySide = 'c';          // 'c' 초(아래) / 'h' 한(위)
+let soloMode = false;
+let gameStarted = false, gameOver = false;
+let selected = null, selMoves = [], lastMove = null;
+let myName = '나', oppName = '상대';
+let peer = null, conn = null;
+
+/* ───────── 비밀 코치 모드 ─────────
+   주소 끝에 #coach 를 붙여 열었을 때만 활성화 가능.
+   활성화 후 주소창에서는 흔적이 지워지고, Ctrl+Shift+A 로 표시/숨김 토글. */
+let coachAllowed = false, coachOn = false;
+if (location.hash === '#coach') {
+  coachAllowed = true;
+  history.replaceState(null, '', location.pathname + location.search);
+}
+document.addEventListener('keydown', e => {
+  if (coachAllowed && e.ctrlKey && e.shiftKey && e.code === 'KeyA') {
+    e.preventDefault();
+    coachOn = !coachOn;
+    $('coach').style.display = coachOn ? 'block' : 'none';
+    if (coachOn) analyze(); else clearArrows();
+  }
+});
+
+/* ───────── 보드 좌표 (내 진영이 항상 아래로 보이게 회전) ───────── */
+const CELL = 60, MG = 40;
+const toView  = (x, y) => mySide === 'h' ? [8 - x, 9 - y] : [x, y];
+const toModel = (vx, vy) => mySide === 'h' ? [8 - vx, 9 - vy] : [vx, vy];
+const px = vx => MG + vx * CELL;
+const py = vy => MG + vy * CELL;
+const SVGNS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function drawGrid() {
+  const g = $('grid'); g.innerHTML = '';
+  const L = { stroke: '#6b4a1f', 'stroke-width': 1.6 };
+  for (let y = 0; y < 10; y++) el('line', { ...L, x1: px(0), y1: py(y), x2: px(8), y2: py(y) }, g);
+  for (let x = 0; x < 9; x++)  el('line', { ...L, x1: px(x), y1: py(0), x2: px(x), y2: py(9) }, g);
+  [[3,0,5,2],[5,0,3,2],[3,7,5,9],[5,7,3,9]].forEach(d =>
+    el('line', { ...L, x1: px(d[0]), y1: py(d[1]), x2: px(d[2]), y2: py(d[3]) }, g));
+  el('rect', { x: 4, y: 4, width: 552, height: 612, rx: 8, fill: 'none', stroke: '#6b4a1f', 'stroke-width': 3 }, g);
+}
+
+function drawClickLayer() {
+  const g = $('clicks'); g.innerHTML = '';
+  for (let vy = 0; vy < 10; vy++) for (let vx = 0; vx < 9; vx++) {
+    const c = el('circle', { cx: px(vx), cy: py(vy), r: 28, fill: 'transparent', style: 'cursor:pointer' }, g);
+    c.addEventListener('click', () => { const [mx, my] = toModel(vx, vy); onPoint(mx, my); });
+  }
+}
+
+const HANJA = { G: { c: '楚', h: '漢' }, S: { c: '士', h: '士' }, E: { c: '象', h: '象' },
+                H: { c: '馬', h: '馬' }, R: { c: '車', h: '車' }, C: { c: '包', h: '包' },
+                P: { c: '卒', h: '兵' } };
+const KONAME = { G: '궁', S: '사', E: '상', H: '마', R: '차', C: '포', P: '졸' };
+const SIDECOL = { c: '#157a2e', h: '#c62828' };
+
+function octagonPts(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 8; i++) {
+    const a = Math.PI / 8 + i * Math.PI / 4;
+    pts.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1));
+  }
+  return pts.join(' ');
+}
+
+function render() {
+  const gm = $('marks'); gm.innerHTML = '';
+  const gp = $('pieces'); gp.innerHTML = '';
+  if (!state) return;
+  // 직전 수 표시
+  if (lastMove) {
+    [lastMove.from, lastMove.to].forEach(pt => {
+      const [vx, vy] = toView(pt[0], pt[1]);
+      el('circle', { cx: px(vx), cy: py(vy), r: 30, fill: 'none', stroke: '#3b82f6', 'stroke-width': 2.5, 'stroke-dasharray': '4 3' }, gm);
+    });
+  }
+  // 기물
+  for (let i = 0; i < 90; i++) {
+    const p = state.b[i];
+    if (!p) continue;
+    const x = i % 9, y = (i - x) / 9;
+    const [vx, vy] = toView(x, y);
+    const big = p.t === 'G' || p.t === 'R';
+    const r = big ? 27 : 23;
+    el('polygon', { points: octagonPts(px(vx), py(vy), r), fill: '#f4e3bb', stroke: SIDECOL[p.s], 'stroke-width': 2.4 }, gp);
+    const t = el('text', {
+      x: px(vx), y: py(vy) + (big ? 9 : 8),
+      'text-anchor': 'middle', 'font-size': big ? 26 : 22, 'font-weight': 700,
+      fill: SIDECOL[p.s], 'font-family': 'serif', style: 'pointer-events:none;user-select:none'
+    }, gp);
+    t.textContent = HANJA[p.t][p.s];
+  }
+  // 선택/이동 가능 표시
+  if (selected) {
+    const [vx, vy] = toView(selected[0], selected[1]);
+    el('circle', { cx: px(vx), cy: py(vy), r: 30, fill: 'none', stroke: '#f0c33c', 'stroke-width': 3 }, gm);
+    selMoves.forEach(t => {
+      const [tx, ty] = toView(t[0], t[1]);
+      el('circle', { cx: px(tx), cy: py(ty), r: 9, fill: 'rgba(240,195,60,.85)' }, gm);
+    });
+  }
+  updateStatus();
+}
+
+function updateStatus() {
+  let s;
+  if (!gameStarted) s = '친구 접속 대기 중…';
+  else if (gameOver) s = $('status').dataset.result || '대국 종료';
+  else if (soloMode) s = (state.turn === 'c' ? '초(楚)' : '한(漢)') + ' 차례 (혼자 두기)';
+  else s = state.turn === mySide ? '🟢 내 차례' : '⏳ 상대 차례';
+  $('status').textContent = s;
+  $('players').textContent = soloMode ? '혼자 두기 모드'
+    : `${myName} (${mySide === 'c' ? '楚 초' : '漢 한'})  vs  ${oppName} (${mySide === 'c' ? '漢 한' : '楚 초'})`;
+  $('btnPass').disabled = !gameStarted || gameOver || (!soloMode && state.turn !== mySide);
+}
+
+/* ───────── 토스트 / 채팅 ───────── */
+let toastTimer = null;
+function toast(msg, color) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.background = color || '#c62828';
+  t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.style.display = 'none', 1800);
+}
+function addChat(name, text, cls) {
+  const log = $('chatlog');
+  const d = document.createElement('div');
+  if (cls === 'sys') { d.className = 'sys'; d.textContent = text; }
+  else {
+    const b = document.createElement('b');
+    b.className = cls; b.textContent = name + ': ';
+    d.appendChild(b);
+    d.appendChild(document.createTextNode(text));
+  }
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+$('chatform').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('chatinput').value.trim();
+  if (!text) return;
+  $('chatinput').value = '';
+  addChat(myName, text, 'me');
+  if (conn && conn.open) conn.send({ type: 'chat', text });
+});
+
+/* ───────── 수 두기 ───────── */
+function onPoint(mx, my) {
+  if (!gameStarted || gameOver) return;
+  if (!soloMode && state.turn !== mySide) return;
+  const side = soloMode ? state.turn : mySide;
+  if (selected && selMoves.some(t => t[0] === mx && t[1] === my)) {
+    doMove(selected, [mx, my], true);
+    return;
+  }
+  const p = state.b[my * 9 + mx];
+  if (p && p.s === side) {
+    selected = [mx, my];
+    selMoves = J.legalMovesFrom(state, mx, my);
+  } else { selected = null; selMoves = []; }
+  render();
+}
+
+function doMove(from, to, mine) {
+  J.applyMove(state, from, to);
+  lastMove = { from, to };
+  selected = null; selMoves = [];
+  if (mine && conn && conn.open) conn.send({ type: 'move', from, to });
+  render();
+  postMove();
+}
+
+function postMove() {
+  const gs = J.gameStatus(state);
+  if (gs.over) {
+    gameOver = true;
+    let msg;
+    if (soloMode) msg = (gs.winner === 'c' ? '초(楚)' : '한(漢)') + ' 승리! 외통수';
+    else msg = gs.winner === mySide ? '🎉 승리! 외통수' : '패배… 외통수';
+    $('status').dataset.result = msg;
+    toast(msg, gs.winner === mySide || soloMode ? '#1565c0' : '#c62828');
+    addChat('', '[대국 종료] ' + msg, 'sys');
+  } else if (gs.check) {
+    toast('장군!');
+  } else if (gs.mustPass && (soloMode || state.turn === mySide)) {
+    addChat('', '둘 수 있는 수가 없습니다. [한 수 쉬기]를 누르세요.', 'sys');
+  }
+  updateStatus();
+  analyze();
+}
+
+$('btnPass').addEventListener('click', () => {
+  if (!gameStarted || gameOver) return;
+  if (!soloMode && state.turn !== mySide) return;
+  if (J.inCheck(state, state.turn)) { toast('장군 상태에서는 쉴 수 없습니다', '#555'); return; }
+  J.passTurn(state);
+  if (conn && conn.open) conn.send({ type: 'pass' });
+  addChat('', (soloMode ? '' : myName + ' — ') + '한 수 쉬었습니다.', 'sys');
+  render();
+  analyze();
+});
+
+$('btnRestart').addEventListener('click', () => {
+  if (soloMode) { resetGame(); return; }
+  if (conn && conn.open) {
+    conn.send({ type: 'restart-req' });
+    addChat('', '재대국을 요청했습니다…', 'sys');
+  }
+});
+
+function resetGame() {
+  state = J.initialState();
+  gameOver = false; selected = null; selMoves = []; lastMove = null;
+  delete $('status').dataset.result;
+  addChat('', '── 새 대국 시작 ──', 'sys');
+  render();
+  analyze();
+}
+
+/* ───────── 네트워크 (PeerJS) ───────── */
+function randId() {
+  let s = '';
+  const A = 'abcdefghjkmnpqrstuvwxyz23456789';
+  for (let i = 0; i < 6; i++) s += A[Math.floor(Math.random() * A.length)];
+  return 'janggi-' + s;
+}
+
+function setupConn(c) {
+  conn = c;
+  conn.on('data', handleMsg);
+  conn.on('close', () => { addChat('', '⚠ 상대와의 연결이 끊어졌습니다.', 'sys'); updateStatus(); });
+  conn.on('error', () => addChat('', '⚠ 연결 오류가 발생했습니다.', 'sys'));
+}
+
+function handleMsg(m) {
+  if (!m || typeof m !== 'object') return;
+  switch (m.type) {
+    case 'hello': // (방장 수신) 손님 입장
+      oppName = (m.name || '상대').slice(0, 12);
+      conn.send({ type: 'init', name: myName });
+      startGame('c');
+      break;
+    case 'init': // (손님 수신) 게임 시작
+      oppName = (m.name || '상대').slice(0, 12);
+      startGame('h');
+      break;
+    case 'move': {
+      if (gameOver || state.turn === mySide) return;
+      const legal = J.legalMovesFrom(state, m.from[0], m.from[1])
+        .some(t => t[0] === m.to[0] && t[1] === m.to[1]);
+      if (legal) doMove(m.from, m.to, false);
+      break;
+    }
+    case 'pass':
+      if (gameOver || state.turn === mySide) return;
+      J.passTurn(state);
+      addChat('', oppName + ' — 한 수 쉬었습니다.', 'sys');
+      render(); analyze();
+      break;
+    case 'chat':
+      addChat(oppName, String(m.text).slice(0, 200), 'op');
+      break;
+    case 'restart-req':
+      if (window.confirm(oppName + ' 님이 재대국을 요청했습니다. 수락할까요?')) {
+        conn.send({ type: 'restart-ok' });
+        resetGame();
+      } else conn.send({ type: 'restart-no' });
+      break;
+    case 'restart-ok': resetGame(); break;
+    case 'restart-no': addChat('', '상대가 재대국을 거절했습니다.', 'sys'); break;
+  }
+}
+
+function startGame(side) {
+  mySide = side;
+  soloMode = false;
+  state = J.initialState();
+  gameStarted = true; gameOver = false; lastMove = null;
+  $('landing').style.display = 'none';
+  $('game').style.display = 'block';
+  drawGrid(); drawClickLayer();
+  addChat('', `대국 시작! ${myName}(${side === 'c' ? '楚' : '漢'}) vs ${oppName}(${side === 'c' ? '漢' : '楚'}) — 초(楚)가 선공입니다.`, 'sys');
+  render();
+  analyze();
+}
+
+/* 방 만들기 (방장 = 초) */
+$('btnCreate').addEventListener('click', () => {
+  myName = $('nick').value.trim() || '방장';
+  $('btnCreate').disabled = true;
+  const id = randId();
+  peer = new Peer(id);
+  peer.on('open', () => {
+    const u = new URL(location.href);
+    u.hash = '';
+    u.search = '?join=' + id;
+    $('linkbox').textContent = u.toString();
+    $('invite').style.display = 'block';
+  });
+  peer.on('connection', c => {
+    if (conn && conn.open) { c.close(); return; }
+    setupConn(c);
+  });
+  peer.on('error', err => {
+    $('btnCreate').disabled = false;
+    alert('연결 오류: ' + err.type + '\n다시 시도해 주세요.');
+  });
+});
+
+$('btnCopy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('linkbox').textContent);
+    $('btnCopy').textContent = '✅ 복사됨!';
+  } catch (e) {
+    const r = document.createRange();
+    r.selectNode($('linkbox'));
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    document.execCommand('copy');
+    $('btnCopy').textContent = '✅ 복사됨!';
+  }
+  setTimeout(() => $('btnCopy').textContent = '📋 링크 복사', 1500);
+});
+
+/* 링크로 입장 (손님 = 한) */
+(function () {
+  const joinId = new URLSearchParams(location.search).get('join');
+  if (!joinId) return;
+  $('hostUI').style.display = 'none';
+  $('joinUI').style.display = 'block';
+  const name = window.prompt('닉네임을 입력하세요', '') || '도전자';
+  myName = name.trim().slice(0, 12) || '도전자';
+  peer = new Peer();
+  peer.on('open', () => {
+    const c = peer.connect(joinId, { reliable: true });
+    c.on('open', () => { setupConn(c); c.send({ type: 'hello', name: myName }); });
+    c.on('error', () => alert('방에 연결할 수 없습니다. 링크를 확인해 주세요.'));
+  });
+  peer.on('error', err => alert('연결 오류: ' + err.type + '\n방장이 창을 닫았거나 링크가 만료되었을 수 있습니다.'));
+})();
+
+/* 혼자 두기 */
+$('soloLink').addEventListener('click', e => {
+  e.preventDefault();
+  myName = $('nick').value.trim() || '나';
+  soloMode = true;
+  oppName = '나';
+  startGame('c');
+  soloMode = true;
+  $('chatinput').placeholder = '혼자 두기에서는 메모장으로 쓰세요';
+  updateStatus();
+});
+
+/* ───────── AI 코치 ───────── */
+let worker = null, reqId = 0;
+try {
+  worker = new Worker('engine.js');
+  worker.onmessage = e => onAnalysis(e.data);
+  worker.onerror = () => { worker = null; };
+} catch (e) { worker = null; }
+
+function clearArrows() { $('arrows').innerHTML = ''; }
+
+function posLabel(x, y) {
+  const [vx, vy] = toView(x, y);
+  return 'abcdefghi'[vx] + (10 - vy);
+}
+
+function analyze() {
+  if (!coachOn || !gameStarted || gameOver) { clearArrows(); return; }
+  const myTurnNow = soloMode || state.turn === mySide;
+  if (!myTurnNow) {
+    clearArrows();
+    $('coachlist').innerHTML = '<span class="dim">상대 차례 — 두면 다시 분석합니다</span>';
+    return;
+  }
+  $('coachlist').innerHTML = '<span class="dim">분석 중…</span>';
+  const id = ++reqId;
+  const payload = { id, board: state.b, turn: state.turn, topN: 3, timeMs: 1400 };
+  if (worker) worker.postMessage(payload);
+  else setTimeout(() => {
+    const r = J.topMoves({ b: state.b.map(p => p ? { ...p } : null), turn: state.turn }, 3, 1400);
+    onAnalysis({ id, moves: r.moves, depth: r.depth });
+  }, 30);
+}
+
+function onAnalysis(d) {
+  if (d.id !== reqId || !coachOn || gameOver) return;
+  clearArrows();
+  const g = $('arrows');
+  const colors = ['#f0c33c', '#b39ddb', '#90a4ae'];
+  let html = '';
+  d.moves.forEach((m, i) => {
+    const [fvx, fvy] = toView(m.from[0], m.from[1]);
+    const [tvx, tvy] = toView(m.to[0], m.to[1]);
+    el('line', {
+      x1: px(fvx), y1: py(fvy), x2: px(tvx), y2: py(tvy),
+      stroke: colors[i], 'stroke-width': i === 0 ? 7 : 5, opacity: .78,
+      'marker-end': `url(#ah${i + 1})`, style: 'pointer-events:none'
+    }, g);
+    const p = state.b[m.from[1] * 9 + m.from[0]];
+    const nm = p ? (p.t === 'P' && p.s === 'h' ? '병' : KONAME[p.t]) : '?';
+    const sc = (m.score > 0 ? '+' : '') + m.score;
+    html += `<div class="rk${i + 1}">${i + 1}. ${nm} ${posLabel(m.from[0], m.from[1])} → ${posLabel(m.to[0], m.to[1])}  (${sc})</div>`;
+  });
+  html += `<div class="dim" style="margin-top:4px">탐색 깊이 ${d.depth} · 점수는 내 기준 (졸≈20)</div>`;
+  $('coachlist').innerHTML = html;
+}
+</script>
+</body>
+</html>
